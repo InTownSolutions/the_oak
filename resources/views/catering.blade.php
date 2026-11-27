@@ -240,6 +240,7 @@
                     <textarea id="message" name="message" rows="4" placeholder="Mention preferred dishes, serving style, or any special food requirements">{{ old('message') }}</textarea>
                 </div>
 
+                @include('partials.whatsapp-consent')
                 <button class="primary-action form-action" type="submit">Send Catering Enquiry</button>
             </form>
         </section>

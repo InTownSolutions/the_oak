@@ -15,6 +15,7 @@
                 <a href="#manual-booking" data-manual-booking-link>Create Manual Booking</a>
                 <a href="#booking-preview" data-admin-section-link>Bookings</a>
                 <a href="#tariff-season" data-tariff-link>Room Tariffs</a>
+                <a href="{{ route('admin.whatsapp.index') }}">WhatsApp Notifications</a>
                 <a href="/">Customer Site</a>
             </nav>
             <form class="admin-logout-form" method="POST" action="{{ route('logout') }}">
@@ -74,13 +75,15 @@
                     </div>
                 </div>
 
-                <form class="booking-builder" method="POST" action="{{ route('admin.bookings.manual-store') }}">
+                <form id="manualBookingForm" class="booking-builder" method="POST" action="{{ route('admin.bookings.manual-store') }}">
                     @csrf
+                    <input type="hidden" name="_form_context" value="manual">
                     <div class="admin-form-grid">
                         <label>Customer Name <input name="customer_name" type="text" placeholder="Customer name" required></label>
                         <label>Phone Number <input name="phone" type="tel" placeholder="Contact number" required></label>
                         <label>Email Address <input name="email" type="email" placeholder="Email for booking confirmation"></label>
                     </div>
+                    @include('partials.whatsapp-consent', ['admin' => true])
 
                     <div class="service-toggle-grid">
                         <label><input type="checkbox" name="services[]" value="banquet"> Banquet Hall</label>
@@ -160,7 +163,8 @@
                     </label>
 
                     <div class="modal-actions">
-                        <button class="primary-action" type="submit">Save Manual Booking</button>
+                        <button class="ghost-action" type="submit" data-save-booking>Save Pending Booking</button>
+                        <button class="primary-action" type="submit" name="booking_action" value="confirm" data-confirm-booking>Confirm Booking</button>
                     </div>
                 </form>
             </section>
@@ -203,8 +207,8 @@
                                     $statusClass = match ($row['status']) {
                                         'Contacted' => 'contacted',
                                         'In Discussion' => 'discussion',
-                                        'Booked', 'Confirmed', 'Advance Received' => 'booked',
-                                        'Pending Confirmation', 'Awaiting Advance' => 'discussion',
+                                        'Booked', 'Confirmed' => 'booked',
+                                        'Pending Confirmation', 'Awaiting Advance', 'Advance Received' => 'discussion',
                                         'Cancelled', 'Closed' => 'closed',
                                         default => 'new',
                                     };
@@ -249,6 +253,7 @@
                             <p>{{ collect($booking->services)->map(fn ($service) => \Illuminate\Support\Str::headline($service))->implode(', ') }}</p>
                             <p>Total: {{ $booking->total_amount !== null ? 'INR '.number_format((float) $booking->total_amount, 2) : 'Not entered' }}</p>
                             <strong>{{ $booking->status }}</strong>
+                            <button class="ghost-action" type="button" data-open-record="{{ $booking->enquiry_id ? 'enquiry-'.$booking->enquiry_id : 'booking-'.$booking->id }}">View Booking</button>
                         </article>
                     @empty
                         <article>
@@ -378,7 +383,7 @@
         <section class="admin-modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
             <header class="modal-header">
                 <div>
-                    <p class="eyebrow">Row Click Detail</p>
+                    <p class="eyebrow">Customer Details</p>
                     <h2 id="modalTitle">Customer Enquiry</h2>
                 </div>
                 <button class="modal-close" type="button" data-close-modal aria-label="Close modal">Close</button>
@@ -397,7 +402,7 @@
                             <dd id="modalEmail"></dd>
                         </div>
                         <div>
-                            <dt>Original Service</dt>
+                            <dt>Services</dt>
                             <dd id="modalService"></dd>
                         </div>
                         <div>
@@ -418,12 +423,21 @@
                         </div>
                     </dl>
                     <p id="modalMessage"></p>
+                    <details id="originalEnquiry" hidden>
+                        <summary>Original Enquiry</summary>
+                        <p id="originalMessage"></p>
+                        <dl id="originalDetails"></dl>
+                    </details>
                 </aside>
 
                 <div class="modal-workspace">
+                    <div id="modalErrors" class="form-error" role="alert" hidden></div>
+                    <p id="bookingStatusSummary" class="booking-status-summary" role="status" hidden></p>
                     <form id="followupForm" class="followup-box" method="POST">
                         @csrf
                         @method('PATCH')
+                        <input type="hidden" name="_record_key">
+                        <input type="hidden" name="_form_context" value="followup">
                         <h3>Admin Follow-Up</h3>
                         <div class="admin-form-grid">
                             <label>
@@ -432,7 +446,6 @@
                                     <option>New</option>
                                     <option>Contacted</option>
                                     <option>In Discussion</option>
-                                    <option>Booked</option>
                                     <option>Closed</option>
                                 </select>
                             </label>
@@ -450,10 +463,12 @@
 
                     <form id="bookingForm" class="booking-builder" method="POST">
                         @csrf
+                        <input type="hidden" name="_method" value="POST">
+                        <input type="hidden" name="_record_key">
+                        <input type="hidden" name="_form_context" value="booking">
                         <div class="booking-builder-header">
                             <div>
-                                <h3>Create Booking For This Customer</h3>
-                                <p>Select one or more services confirmed after the phone call.</p>
+                                <h3 id="bookingFormTitle">Create Booking</h3>
                             </div>
                             <span id="selectedCount">0 selected</span>
                         </div>
@@ -540,7 +555,8 @@
 
                         <div class="modal-actions">
                             <button class="ghost-action" type="button" id="resetBooking">Reset Services</button>
-                            <button class="primary-action" type="submit">Save Booking</button>
+                            <button class="ghost-action" type="submit" data-save-booking>Save Pending Booking</button>
+                            <button class="primary-action" type="submit" name="booking_action" value="confirm" data-confirm-booking>Confirm Booking</button>
                         </div>
                     </form>
                 </div>
@@ -550,10 +566,15 @@
 
     <script>
         const recordPayloads = @js($recordPayloads);
+        const previousInput = @js(session()->getOldInput());
+        const validationErrors = @js($errors->all());
+        const savedRecord = @js(session('open_record'));
         const modal = document.getElementById('enquiryModal');
         const rows = document.querySelectorAll('.enquiry-row');
         const followupForm = document.getElementById('followupForm');
         const bookingForm = document.getElementById('bookingForm');
+        const manualBookingForm = document.getElementById('manualBookingForm');
+        let returnFocus = null;
         const manualBookingPanel = document.getElementById('manual-booking');
         const tariffPanel = document.getElementById('tariff-season');
         const dashboardSections = document.querySelectorAll('.admin-dashboard-section');
@@ -581,6 +602,10 @@
                     openModal(row.dataset.recordId);
                 }
             });
+        });
+
+        document.querySelectorAll('[data-open-record]').forEach(button => {
+            button.addEventListener('click', () => openModal(button.dataset.openRecord));
         });
 
         manualBookingLink.addEventListener('click', (event) => {
@@ -622,10 +647,18 @@
 
         function openModal(recordId) {
             const record = recordPayloads[recordId];
+            if (!record) return;
             const details = record.details || {};
             const isBooking = record.kind === 'booking' || record.kind === 'booked-enquiry';
+            returnFocus = document.activeElement;
+            bookingForm.reset();
+            delete bookingForm.dataset.submitting;
+            bookingForm.removeAttribute('aria-busy');
+            bookingForm.dataset.persistedStatus = isBooking ? record.status : '';
+            followupForm.reset();
+            document.getElementById('modalErrors').hidden = true;
 
-            fields.title.textContent = isBooking ? 'Internal Booking' : 'Customer Enquiry';
+            fields.title.textContent = isBooking ? `Booking BK-${String(record.bookingId).padStart(4, '0')}` : 'Customer Enquiry';
             fields.customer.textContent = record.customer;
             fields.phone.textContent = record.phone;
             fields.email.textContent = record.email;
@@ -638,41 +671,84 @@
             fields.message.style.whiteSpace = 'pre-line';
 
             followupForm.hidden = isBooking;
-            bookingForm.hidden = isBooking;
-
-            if (isBooking) {
-                modal.classList.add('is-open');
-                modal.setAttribute('aria-hidden', 'false');
-                return;
-            }
+            bookingForm.hidden = false;
+            document.getElementById('bookingFormTitle').textContent = isBooking ? 'Booking Details' : 'Create Booking';
+            const statusSummary = document.getElementById('bookingStatusSummary');
+            statusSummary.hidden = !isBooking;
+            statusSummary.textContent = isBooking ? `${record.status} | Payment: ${record.paymentStatus}` : '';
+            const original = document.getElementById('originalEnquiry');
+            original.hidden = record.kind === 'booking';
+            original.open = !isBooking;
+            document.getElementById('originalMessage').textContent = record.originalMessage || 'No message shared.';
+            const originalDetails = document.getElementById('originalDetails');
+            originalDetails.replaceChildren();
+            const detailLabels = {
+                event_date: 'Event date', event_type: 'Event type', check_in: 'Check-in', check_out: 'Check-out',
+                room_type: 'Room category', rooms: 'Units', rooms_guests: 'Room guests', stay_purpose: 'Stay purpose',
+                banquet_guests: 'Banquet guests', decor_area: 'Decoration area', theme: 'Theme', decor_guests: 'Decoration guests',
+                food_type: 'Food type', meal_type: 'Meal', menu_style: 'Menu', service_level: 'Service level',
+                catering_guests: 'Catering guests', selected_services: 'Requested services', upi_reference: 'UPI reference',
+                estimated_total: 'Estimated total', estimated_advance: 'Estimated advance',
+                banquet_event_type: 'Banquet event type', banquet_hall_preference: 'Hall preference',
+                decor_areas: 'Areas to decorate', best_time_to_call: 'Best time to call',
+            };
+            Object.entries(record.originalDetails || {}).forEach(([key, value]) => {
+                if (!detailLabels[key] || value === null || value === '' || (Array.isArray(value) && !value.length)) return;
+                const group = document.createElement('div');
+                const label = document.createElement('dt');
+                const content = document.createElement('dd');
+                label.textContent = detailLabels[key];
+                content.textContent = Array.isArray(value) ? value.join(', ') : String(value);
+                group.append(label, content);
+                originalDetails.append(group);
+            });
 
             followupForm.action = `/admin/enquiries/${record.id}`;
-            bookingForm.action = `/admin/enquiries/${record.id}/bookings`;
+            bookingForm.action = isBooking ? `/admin/bookings/${record.bookingId}` : `/admin/enquiries/${record.id}/bookings`;
+            bookingForm.elements['_method'].value = isBooking ? 'PATCH' : 'POST';
+            bookingForm.elements['_record_key'].value = recordId;
+            followupForm.elements['_record_key'].value = recordId;
             document.getElementById('followupStatus').value = record.status;
             document.getElementById('followupDate').value = record.nextFollowUp || '';
             document.getElementById('followupNotes').value = record.adminNotes || '';
-            document.getElementById('bookingBanquetDate').value = details.event_date || '';
-            document.getElementById('bookingBanquetGuests').value = record.guests !== 'Not shared' ? record.guests : '';
-            document.getElementById('bookingRoomCheckIn').value = details.check_in || '';
-            document.getElementById('bookingRoomCheckOut').value = details.check_out || '';
-            document.getElementById('bookingRoomCategory').value = details.room_type || details.room_category || 'Semi Deluxe Room';
-            document.getElementById('bookingRoomsNeeded').value = details.rooms || '';
-            document.getElementById('bookingTotalAmount').value = details.estimated_total || '';
-            document.getElementById('bookingAdvanceAmount').value = details.estimated_advance || '';
-            document.getElementById('bookingDecorTheme').value = details.theme || '';
+            fillForm(bookingForm, {
+                ...details,
+                banquet_event_date: details.banquet_event_date ?? details.event_date ?? '',
+                banquet_guests: details.banquet_guests ?? (record.guests !== 'Not shared' ? record.guests : ''),
+                banquet_hall: details.banquet_hall ?? (['Main Banquet Hall', 'Garden Hall'].includes(details.banquet_hall_preference) ? details.banquet_hall_preference : 'Main Banquet Hall'),
+                rooms_check_in: details.rooms_check_in ?? details.check_in ?? '',
+                rooms_check_out: details.rooms_check_out ?? details.check_out ?? '',
+                room_category: details.room_category ?? details.room_type ?? 'Semi Deluxe Room',
+                rooms_needed: details.rooms_needed ?? details.rooms ?? '',
+                total_amount: details.estimated_total ?? '',
+                advance_amount: details.estimated_advance ?? '',
+                decoration_theme: details.decoration_theme ?? details.theme ?? '',
+                decoration_area: details.decoration_area ?? details.decor_area ?? 'Banquet Hall',
+                decoration_guests: details.decoration_guests ?? details.decor_guests ?? (record.service === 'Decoration' && record.guests !== 'Not shared' ? record.guests : ''),
+                catering_guests: details.catering_guests ?? (record.service === 'Catering' && record.guests !== 'Not shared' ? record.guests : ''),
+                status: isBooking ? record.status : 'Pending Confirmation',
+                payment_status: record.paymentStatus ?? 'Not Collected',
+                admin_notes: record.adminNotes ?? '',
+            });
 
             document.querySelectorAll('[data-service-toggle]').forEach((checkbox) => {
                 checkbox.checked = serviceShouldStartChecked(checkbox.value, record, details);
             });
 
             updateServiceForms();
+            updateBookingActions(bookingForm);
             modal.classList.add('is-open');
             modal.setAttribute('aria-hidden', 'false');
+            document.body.style.overflow = 'hidden';
+            modal.querySelectorAll('.modal-grid, .modal-summary, .modal-workspace').forEach(element => element.scrollTop = 0);
+            modal.querySelector('.modal-close').focus();
         }
 
         function closeModal() {
             modal.classList.remove('is-open');
             modal.setAttribute('aria-hidden', 'true');
+            document.body.style.overflow = '';
+            returnFocus?.focus();
         }
 
         function serviceShouldStartChecked(service, enquiry, details) {
@@ -694,9 +770,79 @@
             const selected = [...document.querySelectorAll('[data-service-toggle]:checked')].map((checkbox) => checkbox.value);
             document.getElementById('selectedCount').textContent = `${selected.length} selected`;
             document.querySelectorAll('[data-service-form]').forEach((form) => {
-                form.classList.toggle('is-visible', selected.includes(form.dataset.serviceForm));
+                const active = selected.includes(form.dataset.serviceForm);
+                form.classList.toggle('is-visible', active);
+                form.querySelectorAll('input, select, textarea').forEach(input => input.disabled = !active);
             });
         }
+
+        function fillForm(form, values) {
+            [...form.elements].forEach(input => {
+                const key = input.name.replace(/\[\]$/, '');
+                if (!(key in values) || key.startsWith('_') || input.type === 'submit') return;
+                if (input.type === 'checkbox') {
+                    input.checked = Array.isArray(values[key]) ? values[key].includes(input.value) : Boolean(Number(values[key]));
+                } else {
+                    const value = values[key] ?? '';
+                    if (input.tagName === 'SELECT' && value && ![...input.options].some(option => option.value === String(value))) {
+                        input.add(new Option(String(value), String(value)));
+                    }
+                    input.value = value;
+                }
+            });
+        }
+
+        function updateBookingActions(form) {
+            const status = form.elements.status.value;
+            const save = form.querySelector('[data-save-booking]');
+            save.textContent = status === 'Confirmed'
+                ? (form.dataset.persistedStatus === 'Confirmed' ? 'Save Changes' : 'Confirm Booking')
+                : (status === 'Cancelled' ? 'Save Cancellation' : 'Save Pending Booking');
+            form.querySelector('[data-confirm-booking]').hidden = status === 'Confirmed';
+        }
+
+        [bookingForm, manualBookingForm].forEach(form => {
+            form.elements.status.addEventListener('change', () => updateBookingActions(form));
+            form.addEventListener('submit', event => {
+                if (form.dataset.submitting) {
+                    event.preventDefault();
+                    return;
+                }
+                form.dataset.submitting = 'true';
+                form.setAttribute('aria-busy', 'true');
+            });
+            updateBookingActions(form);
+        });
+
+        function updateManualServices() {
+            const selected = [...manualBookingForm.querySelectorAll('[name="services[]"]:checked')].map(input => input.value);
+            manualBookingForm.querySelectorAll('.service-booking-form').forEach((section, index) => {
+                const active = selected.includes(['banquet', 'rooms', 'decoration', 'catering'][index]);
+                section.classList.toggle('is-visible', active);
+                section.querySelectorAll('input, select, textarea').forEach(input => input.disabled = !active);
+            });
+        }
+        manualBookingForm.querySelectorAll('[name="services[]"]').forEach(input => input.addEventListener('change', updateManualServices));
+        updateManualServices();
+
+        window.addEventListener('pageshow', () => {
+            [bookingForm, manualBookingForm].forEach(form => {
+                delete form.dataset.submitting;
+                form.removeAttribute('aria-busy');
+            });
+        });
+
+        document.addEventListener('keydown', event => {
+            if (!modal.classList.contains('is-open')) return;
+            if (event.key === 'Escape') closeModal();
+            if (event.key === 'Tab') {
+                const focusable = [...modal.querySelectorAll('button, input, select, textarea, summary, [tabindex]')]
+                    .filter(element => !element.disabled && element.getClientRects().length);
+                const first = focusable[0], last = focusable[focusable.length - 1];
+                if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+                else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+            }
+        });
 
         function showManualBooking() {
             hideDashboardSections();
@@ -755,6 +901,24 @@
             [dashboardLink, manualBookingLink, tariffLink, ...adminSectionLinks].forEach((link) => {
                 link.classList.toggle('active', link === activeLink);
             });
+        }
+
+        if (validationErrors.length && previousInput._record_key) {
+            openModal(previousInput._record_key);
+            const form = previousInput._form_context === 'followup' ? followupForm : bookingForm;
+            fillForm(form, { services: [], ...previousInput });
+            updateServiceForms();
+            updateBookingActions(bookingForm);
+            const errorBox = document.getElementById('modalErrors');
+            errorBox.textContent = validationErrors.join(' ');
+            errorBox.hidden = false;
+        } else if (validationErrors.length && previousInput._form_context === 'manual') {
+            showManualBooking();
+            fillForm(manualBookingForm, { services: [], ...previousInput });
+            updateBookingActions(manualBookingForm);
+            updateManualServices();
+        } else if (savedRecord) {
+            openModal(savedRecord);
         }
     </script>
 </x-layouts.app>

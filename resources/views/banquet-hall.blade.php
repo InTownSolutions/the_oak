@@ -231,6 +231,7 @@
                     <textarea id="message" name="message" rows="4" placeholder="Tell us what you are planning">{{ old('message') }}</textarea>
                 </div>
 
+                @include('partials.whatsapp-consent')
                 <button class="primary-action form-action" type="submit" data-banquet-submit disabled>Send Enquiry</button>
             </form>
         </section>

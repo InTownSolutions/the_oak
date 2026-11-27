@@ -1100,6 +1100,48 @@
         color: var(--oak-gold-dark);
     }
 
+    label.whatsapp-consent {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        grid-column: 1 / -1;
+        margin: 12px 0;
+        font-size: 0.9rem;
+        font-weight: 400;
+        line-height: 1.5;
+        color: var(--oak-ink);
+        cursor: pointer;
+    }
+
+    label.whatsapp-consent input[type="checkbox"] {
+        flex: 0 0 18px;
+        width: 18px;
+        height: 18px;
+        min-height: 0;
+        margin: 3px 0 0;
+        padding: 0;
+        accent-color: var(--oak-gold-dark);
+    }
+
+    .whatsapp-admin .admin-header h1 {
+        font-size: 2rem;
+        line-height: 1.2;
+        overflow-wrap: anywhere;
+    }
+
+    .whatsapp-status {
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .whatsapp-status.delivered, .whatsapp-status.read { color: #276642; }
+    .whatsapp-status.failed, .whatsapp-status.unknown { color: #a42d2d; }
+    .whatsapp-status.pending, .whatsapp-status.blocked { color: #855b08; }
+    .whatsapp-error { max-width: 260px; overflow-wrap: anywhere; }
+    .whatsapp-preview { margin: 8px 0; }
+    .whatsapp-preview summary { cursor: pointer; }
+    .whatsapp-pagination { display: flex; justify-content: space-between; gap: 16px; margin-top: 24px; }
+
     .admin-table-wrap {
         margin-top: 22px;
         overflow-x: auto;
@@ -1230,6 +1272,24 @@
         display: block;
     }
 
+    .admin-modal [hidden],
+    .admin-shell [hidden] {
+        display: none !important;
+    }
+
+    .booking-status-summary {
+        margin: 0;
+        padding: 12px 0;
+        color: var(--oak-gold-dark);
+        border-bottom: 1px solid var(--oak-line);
+        font-weight: 700;
+    }
+
+    #originalEnquiry summary {
+        cursor: pointer;
+        font-weight: 700;
+    }
+
     .admin-modal-backdrop {
         position: absolute;
         inset: 0;
@@ -1256,7 +1316,7 @@
     }
 
     .modal-header h2 {
-        font-size: clamp(1.6rem, 2.4vw, 2.6rem);
+        font-size: 1.75rem;
     }
 
     .modal-close {
@@ -1307,6 +1367,7 @@
     .modal-summary dd {
         margin: 4px 0 0;
         color: var(--oak-ink);
+        overflow-wrap: anywhere;
     }
 
     .modal-summary p {
@@ -1316,6 +1377,8 @@
 
     .modal-workspace {
         display: grid;
+        align-content: start;
+        min-width: 0;
         gap: 18px;
         padding: 24px;
         overflow-y: auto;
@@ -2437,6 +2500,15 @@
         .modal-summary {
             border-right: 0;
             border-bottom: 1px solid var(--oak-line);
+        }
+
+        .modal-summary,
+        .modal-workspace {
+            overflow-y: visible;
+        }
+
+        .modal-grid {
+            align-content: start;
         }
 
         .topbar {

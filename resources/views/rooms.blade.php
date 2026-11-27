@@ -355,6 +355,7 @@
                     <textarea id="message" name="message" rows="4" placeholder="Tell us about your stay requirements">{{ old('message') }}</textarea>
                 </div>
 
+                @include('partials.whatsapp-consent')
                 <button class="primary-action form-action" type="submit" data-room-submit disabled>Send Stay Booking Request</button>
             </form>
         </section>

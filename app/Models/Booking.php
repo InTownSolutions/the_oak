@@ -24,6 +24,8 @@ class Booking extends Model
         'advance_amount',
         'payment_status',
         'admin_notes',
+        'whatsapp_consented_at',
+        'whatsapp_consent_source',
     ];
 
     protected $casts = [
@@ -32,6 +34,7 @@ class Booking extends Model
         'banquet_event_date' => 'date',
         'total_amount' => 'decimal:2',
         'advance_amount' => 'decimal:2',
+        'whatsapp_consented_at' => 'datetime',
     ];
 
     public function enquiry(): BelongsTo

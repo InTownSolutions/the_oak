@@ -271,6 +271,7 @@
                         <strong data-selected-summary>Banquet Hall, Rooms</strong>
                     </div>
 
+                    @include('partials.whatsapp-consent')
                     <button class="combined-submit" type="submit">Send Combined Enquiry</button>
                 </form>
             </aside>

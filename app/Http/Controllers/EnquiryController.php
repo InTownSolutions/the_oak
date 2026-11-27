@@ -6,30 +6,30 @@ use App\Mail\EnquiryReceivedMail;
 use App\Models\Booking;
 use App\Models\Enquiry;
 use App\Models\RoomTariff;
-use Illuminate\Http\RedirectResponse;
+use App\Services\RoomAvailability;
+use App\Services\WhatsApp\BookingNotifications;
+use App\Services\WhatsApp\PhoneNumber;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
-use Carbon\Carbon;
 use Throwable;
 
 class EnquiryController extends Controller
 {
     private const DEFAULT_ROOM_TYPE = 'Semi Deluxe Room';
+
     private const ROOM_RATES = [
         'Cottage' => 3000,
         'Semi Deluxe Room' => 3500,
         'Twin Bed Room' => 4000,
     ];
-    private const ROOM_INVENTORY = [
-        'Cottage' => 4,
-        'Semi Deluxe Room' => 4,
-        'Twin Bed Room' => 2,
-    ];
+
     private const ROOM_ADVANCE_PERCENT = 25;
 
     public function rooms(): View
@@ -60,6 +60,7 @@ class EnquiryController extends Controller
             'service' => ['required', Rule::in(['Banquet Hall', 'Rooms', 'Decoration', 'Catering', 'Combined Enquiry'])],
             'name' => ['required', 'string', 'max:120'],
             'phone' => ['required', 'string', 'max:30'],
+            'whatsapp_consent' => ['sometimes', 'boolean'],
             'email' => ['nullable', 'email', 'max:160'],
             'guests' => ['nullable', 'integer', 'min:1'],
             'message' => ['nullable', 'string', 'max:2000'],
@@ -79,6 +80,14 @@ class EnquiryController extends Controller
             'estimated_total' => ['nullable', 'numeric', 'min:0'],
             'estimated_advance' => ['nullable', 'numeric', 'min:0'],
         ]);
+
+        if ($request->boolean('whatsapp_consent')) {
+            $request->validate(['phone' => [function (string $attribute, mixed $value, \Closure $fail): void {
+                if (! PhoneNumber::normalize($value)) {
+                    $fail('For WhatsApp updates, enter a 10-digit Indian mobile number or an international number with + and country code.');
+                }
+            }]]);
+        }
 
         if ($validated['service'] === 'Banquet Hall') {
             $request->validate([
@@ -124,8 +133,11 @@ class EnquiryController extends Controller
                 'selected_services' => $selectedServices,
             ],
             'message' => $validated['message'] ?? null,
+            'whatsapp_consented_at' => $request->boolean('whatsapp_consent') ? now() : null,
+            'whatsapp_consent_source' => $request->boolean('whatsapp_consent') ? 'website_form_v1' : null,
         ]);
 
+        app(BookingNotifications::class)->enquiryReceived($enquiry);
         $this->sendEnquiryReceivedMail($enquiry);
 
         return back()->with('success', 'Your enquiry has been sent. The Oak team will call you back soon.');
@@ -184,39 +196,13 @@ class EnquiryController extends Controller
         return Booking::query()
             ->whereDate('banquet_event_date', $date)
             ->where('banquet_hall', $hall)
-            ->whereIn('status', ['Confirmed', 'Tentative'])
+            ->where('status', 'Confirmed')
             ->exists();
     }
 
     private function availableRooms(string $checkIn, string $checkOut, string $roomType = self::DEFAULT_ROOM_TYPE): int
     {
-        $bookedRooms = Booking::query()
-            ->where('status', 'Confirmed')
-            ->get()
-            ->filter(function (Booking $booking) use ($checkIn, $checkOut, $roomType): bool {
-                $details = $booking->details ?? [];
-                $services = $booking->services ?? [];
-
-                if (! in_array('rooms', $services, true)) {
-                    return false;
-                }
-
-                $bookingCheckIn = $details['rooms_check_in'] ?? null;
-                $bookingCheckOut = $details['rooms_check_out'] ?? null;
-
-                if (! $bookingCheckIn || ! $bookingCheckOut) {
-                    return false;
-                }
-
-                $bookingRoomType = $details['room_category'] ?? $details['room_type'] ?? self::DEFAULT_ROOM_TYPE;
-
-                return $bookingRoomType === $roomType
-                    && $checkIn < $bookingCheckOut
-                    && $checkOut > $bookingCheckIn;
-            })
-            ->sum(fn (Booking $booking): int => (int) (($booking->details['rooms_needed'] ?? 1)));
-
-        return max(0, $this->roomInventory($roomType) - $bookedRooms);
+        return app(RoomAvailability::class)->available($checkIn, $checkOut, $roomType);
     }
 
     private function roomRate(string $roomType, ?string $checkIn = null, ?string $checkOut = null): int
@@ -242,11 +228,6 @@ class EnquiryController extends Controller
             ->orderByDesc('starts_on')
             ->orderByDesc('created_at')
             ->first();
-    }
-
-    private function roomInventory(string $roomType): int
-    {
-        return self::ROOM_INVENTORY[$roomType] ?? self::ROOM_INVENTORY[self::DEFAULT_ROOM_TYPE];
     }
 
     private function enquiryType(Request $request): ?string

@@ -211,6 +211,7 @@
                     <textarea id="message" name="message" rows="4" placeholder="Tell us what decoration you are imagining">{{ old('message') }}</textarea>
                 </div>
 
+                @include('partials.whatsapp-consent')
                 <button class="primary-action form-action" type="submit">Send Decoration Enquiry</button>
             </form>
         </section>

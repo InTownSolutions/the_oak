@@ -23,12 +23,15 @@ class Enquiry extends Model
         'message',
         'admin_notes',
         'next_follow_up',
+        'whatsapp_consented_at',
+        'whatsapp_consent_source',
     ];
 
     protected $casts = [
         'details' => 'array',
         'preferred_date' => 'date',
         'next_follow_up' => 'date',
+        'whatsapp_consented_at' => 'datetime',
     ];
 
     public function bookings(): HasMany
